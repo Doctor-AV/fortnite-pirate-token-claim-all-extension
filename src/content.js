@@ -48,12 +48,32 @@
   function collectOffers(root) {
     const offers = new Map();
     const seen = new Set();
-    (function walk(o, depth) {
+    // some entries (jam tracks) nest offerId/pricing under forSale while
+    // title/ownershipStatus/media live on the parent, so fold ancestors in
+    const FOLD = ['title', 'devName', 'ownershipStatus', 'assetType', 'offerMainType', 'media', 'image', 'color1', 'color2'];
+    (function walk(o, depth, chain) {
       if (!o || depth > 16 || typeof o !== 'object' || seen.has(o)) return;
       seen.add(o);
-      if (typeof o.offerId === 'string' && o.pricing) { if (!offers.has(o.offerId)) offers.set(o.offerId, o); return; }
-      for (const k of Object.keys(o)) walk(o[k], depth + 1);
-    })(root, 0);
+      if (typeof o.offerId === 'string' && o.pricing) {
+        if (!offers.has(o.offerId)) {
+          const entry = { ...o };
+          for (const a of chain) {
+            for (const k of FOLD) {
+              if (entry[k] !== undefined) continue;
+              if (k === 'image') {
+                const url = a.media?.albumArtUrl;
+                if (url) entry.image = { sm: url };
+              } else if (a[k] !== undefined && (k !== 'title' || typeof a[k] === 'string')) entry[k] = a[k];
+            }
+          }
+          offers.set(o.offerId, entry);
+        }
+        return;
+      }
+      chain.push(o);
+      for (const k of Object.keys(o)) walk(o[k], depth + 1, chain);
+      chain.pop();
+    })(root, 0, []);
     return [...offers.values()];
   }
 
